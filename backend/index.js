@@ -28,7 +28,12 @@ app.post("/chat", async (req, res) => {
     });
 
     const lastMessage = result.messages[result.messages.length - 1];
-    return res.json({ reply: lastMessage.content });
+    const reply = Array.isArray(lastMessage.content)
+      ? lastMessage.content
+          .map((part) => (typeof part === "string" ? part : part.text || ""))
+          .join("")
+      : lastMessage.content;
+    return res.json({ reply });
   } catch (error) {
     console.error("Chat error:", error);
     return res.status(500).json({ error: error.message || "Internal Server Error" });
