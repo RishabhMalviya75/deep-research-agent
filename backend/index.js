@@ -1,7 +1,6 @@
 import "dotenv/config";
 import express from "express";
-import graph from "./graph.js";
-import { HumanMessage, SystemMessage } from "@langchain/core/messages";
+import { runAgent } from "./chat.js";
 
 const app = express();
 const PORT = process.env.PORT || 5000;
@@ -20,19 +19,7 @@ app.post("/chat", async (req, res) => {
       return res.status(400).json({ error: 'Please provide a valid "query" string.' });
     }
 
-    const result = await graph.invoke({
-      messages: [
-        new SystemMessage("You are a helpful assistant."),
-        new HumanMessage(query),
-      ],
-    });
-
-    const lastMessage = result.messages[result.messages.length - 1];
-    const reply = Array.isArray(lastMessage.content)
-      ? lastMessage.content
-          .map((part) => (typeof part === "string" ? part : part.text || ""))
-          .join("")
-      : lastMessage.content;
+    const reply = await runAgent(query);
     return res.json({ reply });
   } catch (error) {
     console.error("Chat error:", error);

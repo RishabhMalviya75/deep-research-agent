@@ -31,6 +31,7 @@ No hard-coded steps. Just a state machine with a model, two tools and a loop.
 - [API Reference](#api-reference)
 - [Frontend](#frontend)
 - [Getting Started](#getting-started)
+- [Deploy to Vercel](#deploy-to-vercel)
 - [Environment Variables](#environment-variables)
 - [Example](#example)
 - [Troubleshooting](#troubleshooting)
@@ -297,6 +298,9 @@ sequenceDiagram
 
 ```text
 deep-research-agent/
+├── api/
+│   ├── chat.js                 # Vercel function: POST /api/chat
+│   └── health.js               # Vercel function: GET /api/health
 ├── backend/
 │   ├── config/
 │   │   ├── ateve.js            # Ateve client (search + fetch)
@@ -304,6 +308,7 @@ deep-research-agent/
 │   ├── tools/
 │   │   ├── websearchTool.js    # web_search tool
 │   │   └── fetchTool.js        # fetch_url tool
+│   ├── chat.js                 # runAgent(): runs the graph, returns reply text
 │   ├── graph.js                # LangGraph state graph
 │   ├── index.js                # Express server and /chat route
 │   ├── package.json
@@ -319,13 +324,18 @@ deep-research-agent/
 ├── docs/
 │   ├── banner.png              # README banner
 │   └── agent.png               # README illustration
+├── api/                        # Serverless entry points for Vercel
+├── vercel.json                 # Vercel build and output settings
 ├── .gitignore
 └── README.md
 ```
 
 | File | Role |
 | --- | --- |
-| `backend/index.js` | Starts Express, validates `query`, runs the graph, extracts the reply text. |
+| `backend/index.js` | Starts Express, validates `query`, runs the agent, sends the reply. |
+| `backend/chat.js` | `runAgent(query)`: runs the graph and extracts the reply text. Used by Express and Vercel. |
+| `api/chat.js` | Vercel serverless function for `POST /api/chat`. |
+| `api/health.js` | Vercel serverless function for `GET /api/health`. |
 | `backend/graph.js` | Builds the agent: nodes, edges, conditional edge, compiled graph. |
 | `backend/config/llm.js` | Creates `ChatGoogleGenerativeAI` with `gemini-3.5-flash-lite`. |
 | `backend/config/ateve.js` | Creates the Ateve client from `ATEVE_API_KEY`. |
@@ -471,6 +481,64 @@ The frontend sends requests to `/api/chat`. Vite forwards them to `http://127.0.
 Ask: *"What are the latest AI model releases?"*
 
 The agent searches the web, reads pages, and writes the answer.
+
+---
+
+## Deploy to Vercel
+
+Vercel hosts both parts of this project in one deployment:
+
+- **Frontend** — the React app is built and served as static files at `/`.
+- **Backend** — `api/chat.js` and `api/health.js` run as Node serverless functions at `/api/chat` and `/api/health`.
+
+The frontend already calls `/api/chat`. On Vercel, the frontend and the API share the same domain, so no proxy or CORS setup is needed.
+
+```mermaid
+flowchart LR
+    U["Browser"] --> S["Vercel Static Hosting<br/>frontend/dist"]
+    U -->|"POST /api/chat"| F["Serverless Function<br/>api/chat.js"]
+    U -->|"GET /api/health"| H["Serverless Function<br/>api/health.js"]
+    F --> A["LangGraph Agent<br/>backend/graph.js"]
+    A --> G["Gemini + Ateve"]
+```
+
+### Settings in `vercel.json`
+
+| Setting | Value | Purpose |
+| --- | --- | --- |
+| `framework` | `vite` | Uses the Vite preset. |
+| `installCommand` | `npm install && npm --prefix frontend install` | Installs root and frontend packages. |
+| `buildCommand` | `npm --prefix frontend run build` | Builds the React app. |
+| `outputDirectory` | `frontend/dist` | Serves the built frontend. |
+
+Vercel finds `api/*.js` automatically. The agent can take up to about 60 seconds, and the default Node function limit is 300 seconds, so no timeout setting is needed.
+
+### Steps
+
+1. Push this repo to GitHub.
+2. Open [vercel.com/new](https://vercel.com/new) and import the repository.
+3. Keep the root directory as the repo root. Do not set `frontend` as the root. The values in `vercel.json` are used.
+4. Add the environment variables before you deploy:
+
+   | Name | Value |
+   | --- | --- |
+   | `GOOGLE_API_KEY` | Your Google AI Studio key |
+   | `ATEVE_API_KEY` | Your Ateve key |
+
+5. Click **Deploy**.
+6. Open the deployment URL and ask a question.
+7. Check the API at `https://your-project.vercel.app/api/health`. It returns `{"message":"Healthy"}`.
+
+Do not upload `backend/.env`. Set the keys in the Vercel project settings instead.
+
+### Vercel troubleshooting
+
+| Problem | Cause | Fix |
+| --- | --- | --- |
+| `404` on `/api/chat` | The `api/` folder or `vercel.json` is missing from the deployment. | Push all files and redeploy. |
+| `500` with an auth error | Env vars are missing. | Add them in **Settings → Environment Variables**, then redeploy. |
+| `504` timeout | The agent ran too long. | Try again or ask a narrower question. |
+| Frontend loads but chat fails | The backend functions failed to build. | Check the function logs in the Vercel dashboard. |
 
 ---
 
